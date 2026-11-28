@@ -53,6 +53,10 @@ manage.py [-h] project_key {
 }
 ```
 
+### Laravel migrations
+
+Projects with a `database/` folder run `php artisan migrate --force` inside the container as the project's `cron_user` (the user the app runs as), falling back to the `deploying_user`, so migrations can write to the app's logs and storage. If a migration fails, the deploy still refreshes the caches and restarts the queue for the checked-out code, then ends with `DEPLOY FAILED` and a non-zero exit code instead of reporting success.
+
 ### Laravel caches
 
 After a Laravel deploy or `revert-deployment`, the script clears the cached config, routes, views and events, caches them again with `php artisan optimize`, and restarts the queue workers. If caching fails, it clears the partial cache and the app runs uncached.

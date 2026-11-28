@@ -215,17 +215,19 @@ def deploy_project(project_config, force=False):
                 print(f"Failed to run composer install: {e.stderr}")
                 sys.exit(1)
 
+    migrations_failed = False
+
     # gracefully handle deploying Laravel projects
     if 'container' in project_config and os.path.isdir(database_folder):
-        try:
-            docker_command = f"docker exec -u {deploying_user} {project_config['container']} /usr/bin/php {project_path}/artisan migrate --force"
-            result = subprocess.run(docker_command, shell=True, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            print(result.stdout)
-            if result.stderr:
-                print(f"Warnings/Errors during migration: {result.stderr}", file=sys.stderr)
+        migrated = run_artisan(project_config, "migrate --force")
+        print(migrated.stdout)
+        if migrated.returncode == 0:
+            if migrated.stderr:
+                print(f"Warnings during migration: {migrated.stderr}", file=sys.stderr)
             print("Database migrations completed successfully.")
-        except subprocess.CalledProcessError as e:
-            print(f"Failed to run database migrations: {e.stderr}")
+        else:
+            migrations_failed = True
+            print(f"Failed to run database migrations: {(migrated.stderr or migrated.stdout).strip()}", file=sys.stderr)
 
     if 'container' in project_config and os.path.isfile(os.path.join(project_path, 'artisan')):
         refresh_laravel_caches(project_config)
@@ -246,6 +248,10 @@ def deploy_project(project_config, force=False):
         new_commit_hash = completed_process.stdout.strip()
     except subprocess.CalledProcessError as e:
         print(f"Failed to get deployed commit hash: {e.stderr}")
+        sys.exit(1)
+
+    if migrations_failed:
+        print(f"DEPLOY FAILED: branch {branch_name} at {new_commit_hash} is checked out in {project_path}, but its database migrations did not complete. Fix the migration error above, then run artisan migrate --force as the app user.", file=sys.stderr)
         sys.exit(1)
 
     print(f"Branch {branch_name} at {new_commit_hash} deployed to {project_path} successfully")
